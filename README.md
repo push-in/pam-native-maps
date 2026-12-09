@@ -57,10 +57,28 @@ Native Google Maps on Android and MapKit on iOS behind one immutable PHP API. It
 
 | Platform | Declared by the plugin |
 | --- | --- |
-| Android | `android.permission.ACCESS_FINE_LOCATION`, `android.permission.ACCESS_COARSE_LOCATION` (plugin `AndroidManifest.xml`) |
+| Android | No permission. Location is declared by the app that shows it (below). |
 | iOS | `NSLocationWhenInUseUsageDescription` ("Allow this app to show your location on the map.") |
 
-Android apps must provide `com.google.android.geo.API_KEY` in their application manifest. Request location permission at runtime before enabling user location. The package never stores or transmits API keys.
+A map with markers, cameras and gestures needs no location permission. Only `showUserLocation()` does, and on Android the app that uses it declares it in `android.permissions` of its `pam-native.json`:
+
+```json
+{
+    "android": {
+        "permissions": [
+            "android.permission.ACCESS_COARSE_LOCATION"
+        ]
+    }
+}
+```
+
+`ACCESS_COARSE_LOCATION` (approximate location) is enough for the layer. Add `android.permission.ACCESS_FINE_LOCATION` only if the app needs precise location: from 2027-01-27 Google Play asks every app that declares it to justify it in the Play Console. Ask the user at runtime before enabling the layer; either permission, once granted, shows it. With neither line in the manifest, `showUserLocation()` sends an `Error` event:
+
+```text
+MapView::showUserLocation() needs android.permission.ACCESS_COARSE_LOCATION (and android.permission.ACCESS_FINE_LOCATION for precise location) in "android.permissions" of pam-native.json
+```
+
+Android apps must provide `com.google.android.geo.API_KEY` in their application manifest. The package never stores or transmits API keys.
 
 <a id="what-you-can-build"></a>
 ## <picture><img src=".github/assets/icons/sparkle.svg" width="22" height="22" alt=""></picture> What you can build
@@ -106,7 +124,7 @@ Platform SDKs, credentials, entitlements, physical hardware and store configurat
 ## <picture><img src=".github/assets/icons/bug.svg" width="22" height="22" alt=""></picture> Troubleshooting
 
 - **Android map is blank:** verify the manifest API key, billing and key restrictions.
-- **User location is absent:** confirm runtime permission before enabling it.
+- **User location is absent:** on Android, check the `Error` event for the missing `android.permissions` line, then confirm the runtime permission before enabling it.
 - **Large marker updates stutter:** preserve IDs and batch state changes.
 - **Native integration is stale:** run `pam doctor --fix`, rebuild the native host and inspect the first reported diagnostic.
 

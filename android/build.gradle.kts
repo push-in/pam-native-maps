@@ -1,0 +1,35 @@
+plugins {
+    id("com.android.library") version "9.2.0"
+}
+
+android {
+    namespace = "dev.pam.maps"
+    compileSdk = 36
+
+    defaultConfig {
+        minSdk = 26
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    lint {
+        abortOnError = true
+        warningsAsErrors = true
+        disable += setOf("AndroidGradlePluginVersion", "GradleDependency", "NewerVersionAvailable")
+    }
+}
+
+// The same dependencies as pam-native.plugin.json, which applications get.
+dependencies {
+    api(project(":plugin-api"))
+    implementation("com.google.android.gms:play-services-maps:20.0.0")
+    testImplementation("junit:junit:4.13.2")
+}
+
+// Keep framework sources read-only: plugin-api outputs live in this harness.
+subprojects {
+    layout.buildDirectory.set(rootProject.layout.buildDirectory.dir("subprojects/$name"))
+}
