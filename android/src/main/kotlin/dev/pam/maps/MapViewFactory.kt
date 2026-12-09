@@ -1,8 +1,9 @@
 package dev.pam.maps
 
-import android.Manifest
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.view.View
 import com.google.android.gms.maps.CameraUpdateFactory
@@ -25,6 +26,7 @@ class MapViewFactory(private val applicationContext: Context) : NativeViewFactor
         private var map: GoogleMap? = null
         private var pending: Map<String, WireValue> = emptyMap()
         private var markerJson = ""
+        private var reportedNotDeclared = false
         init { onCreate(Bundle()); getMapAsync(this); onStart(); onResume() }
         override fun onMapReady(googleMap: GoogleMap) {
             map = googleMap
@@ -38,10 +40,32 @@ class MapViewFactory(private val applicationContext: Context) : NativeViewFactor
             val google=map?:return; val center=LatLng(values.decimal("latitude",0.0),values.decimal("longitude",0.0)); google.moveCamera(CameraUpdateFactory.newLatLngZoom(center,values.decimal("zoom",2.0).toFloat()))
             google.mapType=when(values.integer("style",1)){2L->GoogleMap.MAP_TYPE_SATELLITE;3L->GoogleMap.MAP_TYPE_HYBRID;4L->GoogleMap.MAP_TYPE_TERRAIN;else->GoogleMap.MAP_TYPE_NORMAL}
             val gestures=values.flag("gestures",true);google.uiSettings.setAllGesturesEnabled(gestures)
-            val requestedLocation=values.flag("myLocation",false);val allowed=context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED;google.isMyLocationEnabled=requestedLocation&&allowed
+            when (MyLocation.layer(values.flag("myLocation", false), { it in declared }, ::granted)) {
+                MyLocationLayer.On -> showMyLocation(google, true)
+                MyLocationLayer.Off -> showMyLocation(google, false)
+                MyLocationLayer.NotDeclared -> {
+                    showMyLocation(google, false)
+                    // Once per view: a layer that stays off without a word helps nobody.
+                    if (!reportedNotDeclared) { reportedNotDeclared = true; send(mapOf("event" to WireValue.Integer(5), "message" to WireValue.Text(MyLocation.NOT_DECLARED))) }
+                }
+            }
             val json=values.text("markers");if(json!=markerJson){markerJson=json;google.clear();try{val list=JSONArray(json);for(i in 0 until list.length()){val item=list.getJSONObject(i);val marker=google.addMarker(MarkerOptions().position(LatLng(item.getDouble("latitude"),item.getDouble("longitude"))).title(item.optString("title")).snippet(item.optString("subtitle")));marker?.tag=item.getString("id")}}catch(error:Exception){send(mapOf("event" to WireValue.Integer(5),"message" to WireValue.Text(error.message.orEmpty())))}}
         }
         fun releaseMap(){onPause();onStop();onDestroy();map=null}
+        // Only with a granted location permission (MyLocationLayer.On) does this turn the layer on.
+        @SuppressLint("MissingPermission")
+        private fun showMyLocation(google: GoogleMap, on: Boolean) { if (google.isMyLocationEnabled != on) google.isMyLocationEnabled = on }
+        private fun granted(permission: String) = context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
+        // The app's manifest does not change while it runs: read it once per view.
+        private val declared: Set<String> by lazy {
+            val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                context.packageManager.getPackageInfo(context.packageName, PackageManager.PackageInfoFlags.of(PackageManager.GET_PERMISSIONS.toLong()))
+            } else {
+                @Suppress("DEPRECATION")
+                context.packageManager.getPackageInfo(context.packageName, PackageManager.GET_PERMISSIONS)
+            }
+            info.requestedPermissions?.toSet().orEmpty()
+        }
         private fun send(values:Map<String,WireValue>)=emit(WireMap.encode(values))
         private fun Map<String,WireValue>.text(key:String)=(get(key)as?WireValue.Text)?.value.orEmpty()
         private fun Map<String,WireValue>.flag(key:String,fallback:Boolean)=(get(key)as?WireValue.Flag)?.value?:fallback
